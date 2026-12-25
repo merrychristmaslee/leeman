@@ -1329,6 +1329,7 @@ function platinumMarkup(locked=false,reveal=false){
 let menuGuardUntil=0;
 function showSplash(){
  gameState='splash';updateDevToolbar();screen.hidden=false;
+ if(typeof preloadAllTracks==='function')preloadAllTracks();
  const logoHtml=(LOGO_SRC&&!LOGO_SRC.startsWith('__LEEMAN_'))?`<img class="splashLogo" src="${LOGO_SRC}" alt="LEE-MAN">`:'<h1>LEE-MAN</h1>';
  screen.innerHTML=`<div id="splashTap" class="splashCard" role="button" tabindex="0" aria-label="Tap anywhere to enter Lee-Man">${logoHtml}<div class="splashNuggets"><span class="splashNug"></span><span class="splashNug"></span><span class="splashNug"></span><span class="splashNug"></span><span class="splashNug"></span></div><div class="splashPrompt">TAP ANYWHERE TO ENTER</div><div class="splashSub">MADE FOR LEE</div></div>`;
  const enter=(e)=>{
@@ -1453,7 +1454,32 @@ document.getElementById('soundButton')?.addEventListener('click',()=>{
  if(!saved.settings.sound)pauseMusicDecks();else if(gameState==='menu')tryMenuAudio();
  updateSoundButton();updateAudioPill();writeSave();
 });
-document.getElementById('pauseButton').addEventListener('click',()=>{if(gameState==='paused')resumeGame();else if(['playing','intro','menu','gameover'].includes(gameState))showMenu();});
+function triggerPauseOrMenu(){
+ if(gameState==='paused')resumeGame();
+ else if(['playing','intro','menu','gameover'].includes(gameState))showMenu();
+}
+document.getElementById('pauseButton').addEventListener('click',triggerPauseOrMenu);
+function isHudLogoPoint(clientX,clientY){
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width||!rect.height)return false;
+ const cx=(clientX-rect.left)*(CW/rect.width);
+ const cy=(clientY-rect.top)*(canvas.height/rect.height);
+ return cy>=0&&cy<=HUD&&Math.abs(cx-CW/2)<=115;
+}
+canvas.addEventListener('click',e=>{
+ if(!['playing','intro'].includes(gameState))return;
+ if(isHudLogoPoint(e.clientX,e.clientY))triggerPauseOrMenu();
+});
+canvas.addEventListener('mousemove',e=>{
+ if(!['playing','intro'].includes(gameState)){canvas.style.cursor='';return;}
+ canvas.style.cursor=isHudLogoPoint(e.clientX,e.clientY)?'pointer':'';
+});
+canvas.addEventListener('touchend',e=>{
+ if(!['playing','intro'].includes(gameState)||touchSwiped||!e.changedTouches.length)return;
+ const t=e.changedTouches[0];
+ if(Math.max(Math.abs(t.clientX-tx0),Math.abs(t.clientY-ty0))>=18)return;
+ if(isHudLogoPoint(t.clientX,t.clientY))triggerPauseOrMenu();
+},{passive:true});
 document.addEventListener('keydown',e=>{
  if(['Escape','KeyP'].includes(e.code)&&!e.repeat){if(gameState==='paused')resumeGame();else if(['playing','intro'].includes(gameState))showMenu();}
  if(e.code==='KeyR'&&gameState==='gameover')startRun(runMode,difficulty);
@@ -1701,7 +1727,7 @@ function unlockAudio(){
 }
 function tryMenuAudio(){
  if(saved.settings.sound&&gameState==='menu'&&MUSIC_TRACKS.menu&&!trackFailed[MUSIC_TRACKS.menu]){
-  crossfadeToTrack(MUSIC_TRACKS.menu,450);
+  crossfadeToTrack(MUSIC_TRACKS.menu,80);
  }
 }
 ['pointerdown','keydown'].forEach(ev=>window.addEventListener(ev,()=>{
