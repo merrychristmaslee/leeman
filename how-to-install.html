@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How to Turn This Link Into an App</title>
+<title>How to Make a Home Screen App Icon for Your Game</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -12,21 +12,32 @@
     padding: 24px 14px 44px; display: flex; justify-content: center;
   }
   .page {
-    width: 100%; max-width: 720px; background: #ffffff; border-radius: 22px;
+    width: 100%; max-width: 780px; background: #ffffff; border-radius: 22px;
     box-shadow: 0 16px 48px rgba(15, 23, 42, .12); overflow: hidden; border: 1px solid #dbe3ee;
   }
   .header {
     background: #0f172a; color: #ffffff; padding: 26px 24px; text-align: center;
     display: flex; flex-direction: column; align-items: center; gap: 10px;
   }
-  .header h1 { font-size: 26px; font-weight: 800; letter-spacing: -.3px; }
-  .header p { font-size: 16px; color: #cbd5e1; max-width: 540px; line-height: 1.45; }
+  .header h1 { font-size: clamp(14px, 3.6vw, 27px); font-weight: 800; letter-spacing: -.4px; white-space: nowrap; }
+  .header p { font-size: clamp(10.5px, 2.2vw, 15px); color: #cbd5e1; max-width: none; line-height: 1.45; white-space: nowrap; }
   .urlPill {
     margin-top: 4px; background: #1e293b; border: 2px solid #facc15; border-radius: 12px;
     padding: 12px 20px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 15px;
     font-weight: 700; color: #fef08a; word-break: break-all; text-decoration: none; display: inline-block;
   }
   .urlPill:hover { background: #334155; }
+  .qrBox {
+    margin-top: 8px; background: #ffffff; border-radius: 16px; padding: 14px 16px 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .25); border: 2px solid #e2e8f0;
+  }
+  .qrBox img {
+    width: 196px; height: 196px; display: block; image-rendering: pixelated; border-radius: 6px;
+  }
+  .qrLabel {
+    font-size: 13px; font-weight: 700; color: #334155; letter-spacing: .1px;
+  }
   .steps { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
   .card {
     background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 18px;
@@ -65,9 +76,13 @@
 <body>
   <main class="page">
     <header class="header">
-      <h1>How to Turn This Link Into an App</h1>
+      <h1>How to Make a Home Screen App Icon for Your Game</h1>
       <p>Open the link in <b>Safari</b> on your iPad or iPhone, then follow these 4 simple steps.</p>
       <a class="urlPill" href="https://merrychristmaslee.github.io/leeman/">https://merrychristmaslee.github.io/leeman/</a>
+      <div class="qrBox">
+        <img src="data:image/png;base64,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" alt="QR code to open the link on your iPad or iPhone">
+        <span class="qrLabel">Or scan this QR code with your iPad camera</span>
+      </div>
     </header>
 
     <section class="steps">

@@ -88,7 +88,7 @@ body.phoneLand #soundButton,body.phoneLand #pauseButton{min-height:28px;padding:
 /* Gift-game configuration. All melodies below are original note sequences (MIDI). */
 // Developer Lab switch: leave true while tuning the gift. Set false before sharing.
 // Rebuild after changing it; the button and its test shortcuts disappear from the baked game.
-const DEV_MODE=false;
+const DEV_MODE=true;
 const SAVE_KEY='leeman.save.v1';
 // v17: EASY is index 0. Save arrays completed[4]/stars[4] keep their legacy layout (index = difficulty-1,
 // i.e. NORMAL..HARDEST) so old saves stay valid; EASY lives in saved.easy. Use isDone()/starsOf() in campaign.js.
@@ -446,15 +446,21 @@ function AC(){
   }catch(e){return null;}
   return AC_ctx;
 }
+let introOscs=[];
+function stopIntro(){
+  introOscs.forEach(o=>{try{o.stop();o.disconnect();}catch(e){}});
+  introOscs=[];
+}
 function tone(f,d,type,vol,t0){
-  if(!saved.settings.sound||!audioUnlocked)return;
+  if(!saved.settings.sound||!audioUnlocked)return null;
   try{
-    const ctx=AC();if(!ctx)return;
+    const ctx=AC();if(!ctx)return null;
     const now=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();
     o.connect(g);g.connect(ctx.destination);o.type=type;o.frequency.value=f;
     g.gain.setValueAtTime(vol,now+t0);g.gain.exponentialRampToValueAtTime(0.0001,now+t0+d);
     o.start(now+t0);o.stop(now+t0+d+.02);
-  }catch(e){}
+    return o;
+  }catch(e){return null;}
 }
 let wakaT=false;
 function playWaka(){tone(wakaT?294:220,.07,'square',.1,0);wakaT=!wakaT;}
@@ -476,10 +482,11 @@ function playEatGhost(n){const f=440*Math.pow(2,n/12);[f,f*1.25,f*1.5].forEach((
 function playDeath(){[494,466,440,415,392,370,349,330,311,294,277,262].forEach((f,i)=>tone(f,.09,'square',.18,i*.06));}
 function playFruitSound(){[523,659,784,1047,1319].forEach((f,i)=>tone(f,.09,'sine',.2,i*.065));}
 function playIntro(){
+  stopIntro();
   const m=[[494,.10],[494,.10],[494,.10],[392,.14],[587,.10],[523,.28],
            [523,.10],[523,.10],[523,.10],[440,.14],[659,.10],[587,.28],
            [554,.10],[554,.10],[554,.10],[466,.14],[698,.10],[659,.28]];
-  let t=0;m.forEach(([f,d])=>{tone(f,d,'square',.14,t);t+=d+.015;});
+  let t=0;m.forEach(([f,d])=>{const o=tone(f,d,'square',.14,t);if(o)introOscs.push(o);t+=d+.015;});
 }
 function playLevelClear(){
   const m=[[523,.12],[659,.12],[784,.12],[1047,.24],[784,.08],[1047,.32]];
@@ -1004,7 +1011,7 @@ function setupLevel(){
  player=makePlayer();ghosts=[0,1,2,3].map((i)=>{const g=makeGhost(i);if(bossMode){g.hp=BOSS.hp;g.hit=0;g.defeated=false;g.releaseTimer=i===0?0:120;}return g;});animStep=0;animTick=0;
  invincible=240;gameState='intro';stateTimer=bossMode?230:150;updateDevToolbar();
  saved.highestLevel=Math.max(saved.highestLevel,Math.min(LEVELS.length,level));snapshotRun();
- preloadLevelAudio(level);preloadLevelAudio(level+1);
+ preloadLevelAudio(level,true);preloadLevelAudio(level+1,false);
 }
 function startRun(mode='story',d=selectedDifficulty,sandbox=false){
  if(!isUnlocked(d)||(mode==='endless'&&!saved.completed[0]))return;
@@ -1048,7 +1055,7 @@ function updateDevToolbar(){
 function devJump(dir){
  if(!DEV_MODE)return;
  if(!devSession){devBackup=JSON.stringify(saved);devSession=true;}
- frightStop();resetBoost();
+ stopIntro();frightStop();resetBoost();pauseMusicDecks();
  const next=Math.max(1,Math.min(BOSS_LEVEL,level+dir));
  startDevLevel(next,difficulty,devPeaceful);
 }
@@ -1183,15 +1190,50 @@ function fadeOutMusicDecks(ms=450){
  },25);
 }
 const preloadedTracks=new Set();
-function preloadTrack(url){
- if(!url||preloadedTracks.has(url)||location.protocol==='file:')return;
- preloadedTracks.add(url);
- try{fetch(url).catch(()=>{});}catch(e){}
+const trackBlobUrls={};
+const preloadQueue=[];
+let preloadBusy=false;
+function pumpPreloadQueue(){
+ if(preloadBusy||!preloadQueue.length||location.protocol==='file:')return;
+ const url=preloadQueue.shift();
+ if(!url||trackBlobUrls[url]||trackFailed[url]){pumpPreloadQueue();return;}
+ preloadBusy=true;
+ fetch(url).then(res=>{
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  return res.blob();
+ }).then(blob=>{
+  if(!trackBlobUrls[url])trackBlobUrls[url]=URL.createObjectURL(blob);
+ }).catch(()=>{
+  preloadedTracks.delete(url);
+ }).finally(()=>{
+  preloadBusy=false;
+  pumpPreloadQueue();
+ });
 }
-function preloadLevelAudio(lv){
+function preloadTrack(url,priority=false){
+ if(!url||location.protocol==='file:'||trackBlobUrls[url]||trackFailed[url])return;
+ if(preloadedTracks.has(url)){
+  if(priority){
+   const idx=preloadQueue.indexOf(url);
+   if(idx>0){preloadQueue.splice(idx,1);preloadQueue.unshift(url);}
+  }
+  return;
+ }
+ preloadedTracks.add(url);
+ if(priority)preloadQueue.unshift(url);else preloadQueue.push(url);
+ pumpPreloadQueue();
+}
+function preloadLevelAudio(lv,priority=false){
  if(typeof MUSIC_TRACKS!=='object'||!MUSIC_TRACKS)return;
- if(lv===BOSS_LEVEL)preloadTrack(MUSIC_TRACKS.boss);
- else if(lv>=1&&MUSIC_TRACKS.levels)preloadTrack(MUSIC_TRACKS.levels[(lv-1)%LEVELS.length]);
+ if(lv===BOSS_LEVEL)preloadTrack(MUSIC_TRACKS.boss,priority);
+ else if(lv>=1&&MUSIC_TRACKS.levels)preloadTrack(MUSIC_TRACKS.levels[(lv-1)%LEVELS.length],priority);
+}
+function preloadAllTracks(){
+ if(typeof MUSIC_TRACKS!=='object'||!MUSIC_TRACKS||location.protocol==='file:')return;
+ preloadTrack(MUSIC_TRACKS.menu);
+ if(MUSIC_TRACKS.levels)MUSIC_TRACKS.levels.forEach(u=>preloadTrack(u));
+ preloadTrack(MUSIC_TRACKS.boss);
+ preloadTrack(MUSIC_TRACKS.victory);
 }
 function crossfadeToTrack(url,ms=220){
  if(!url||trackFailed[url])return;
@@ -1202,7 +1244,19 @@ function crossfadeToTrack(url,ms=220){
  const fromIdx=activeDeck,toIdx=1-activeDeck;
  const fromEl=audioDecks[fromIdx],toEl=audioDecks[toIdx];
  activeDeck=toIdx;activeTrackUrl=url;
- toEl.onerror=()=>{if(toEl.getAttribute('src')!==url)return;trackFailed[url]=true;if(activeTrackUrl===url)activeTrackUrl='';if(url===MUSIC_TRACKS.victory)unlockVictoryButtons();};
+ const playSrc=trackBlobUrls[url]||url;
+ toEl.dataset.trackUrl=url;
+ toEl.onerror=()=>{
+  if(toEl.dataset.trackUrl!==url)return;
+  if(toEl.getAttribute('src')!==url&&trackBlobUrls[url]){
+   try{URL.revokeObjectURL(trackBlobUrls[url]);}catch(e){}
+   delete trackBlobUrls[url];
+   toEl.src=url;try{toEl.currentTime=0;}catch(e){}
+   toEl.play().catch(()=>{});
+   return;
+  }
+  trackFailed[url]=true;if(activeTrackUrl===url)activeTrackUrl='';if(url===MUSIC_TRACKS.victory)unlockVictoryButtons();
+ };
  toEl.onended=null;
  const isVictoryFirst=(url===MUSIC_TRACKS.victory&&!victoryUnlocked);
  toEl.loop=!isVictoryFirst;
@@ -1211,10 +1265,11 @@ function crossfadeToTrack(url,ms=220){
    unlockVictoryButtons();
    toEl.onended=null;
    toEl.loop=true;
-   if(gameState==='victory'&&saved.settings.sound){toEl.currentTime=0;toEl.play().catch(()=>{});}
+   if(gameState==='victory'&&saved.settings.sound){try{toEl.currentTime=0;}catch(e){}toEl.play().catch(()=>{});}
   };
  }
- toEl.src=url;toEl.currentTime=0;setDeckVol(toIdx,0);
+ toEl.src=playSrc;try{toEl.currentTime=0;}catch(e){}setDeckVol(toIdx,0);
+ if(!trackBlobUrls[url])preloadTrack(url,true);
  const p=toEl.play();
  if(p&&typeof p.then==='function'){
   p.then(()=>{menuAutoplayBlocked=false;updateAudioPill();}).catch(()=>{
@@ -1330,7 +1385,7 @@ function showTrophies(){
 function showDevLab(){
  if(!DEV_MODE)return;
  if(!devSession){devBackup=JSON.stringify(saved);devSession=true;}
- stopSiren();stopScared();frightStop();pauseMusicDecks();gameState='devlab';updateDevToolbar();screen.hidden=false;
+ stopIntro();stopSiren();stopScared();frightStop();pauseMusicDecks();gameState='devlab';updateDevToolbar();screen.hidden=false;
  const levels=LEVELS.map((l,i)=>button(`${i+1}. ${l.name}`,'devlevel:'+i+':'+selectedDifficulty,false,'devLevel'));
  const diffs=DIFFICULTIES.map((d,i)=>button(d.name,'devdiff:'+i, false, i===selectedDifficulty?'selected':'')).join('');
  screen.innerHTML=`<section class="card wide devCard"><div class="eyebrow">DEVELOPER ONLY · SANDBOX PREVIEW</div><h2>LEE-MAN LAB</h2>
@@ -1338,7 +1393,7 @@ function showDevLab(){
  <div class="devNotice">Developer previews do not change the real save. Set <b>DEV_MODE=false</b> in <b>game/config.js</b> and rebuild to remove this lab before sharing.</div>
  <h3>DIFFICULTY / GHOST PRESSURE</h3><div class="difficulty">${diffs}</div>
  <h3>PLAY ANY STORY MAP</h3><div class="devLevels">${levels.join('')}</div>
- <h3>SCENE PREVIEWS</h3><div class="devActions">${button('LEVEL CLEAR + PAYOUT','devwin')}${button('FINAL VICTORY / PLATINUM','devvictory')}${button('FRIENDLY GAME OVER','devgameover')}</div>
+ <h3>SCENE PREVIEWS</h3><div class="devActions">${button('LEVEL CLEAR + PAYOUT','devwin')}${button('FINAL VICTORY','devvictory')}${button('🏆 PLATINUM TROPHY REVEAL','devplatinum')}${button('FRIENDLY GAME OVER','devgameover')}</div>
  ${button('PEACEFUL MAP PREVIEW · NO GHOSTS','devpeace',false,'primary')}
   ${button('👪 FINALE · BOSS BATTLE','devboss',false,'primary')}
  <h3>FOOD PREVIEWS</h3><div class="devFoods">${Object.entries(FOODS).map(([id,f])=>button(f.emoji+' '+f.name,'devfood:'+id,false,'devFood')).join('')}${Object.entries(FOODS).map(([id,f])=>button('✦ '+f.rare,'devrare:'+id,false,'devFood rareBtn')).join('')}</div>
@@ -1347,10 +1402,10 @@ function showDevLab(){
 }
 function endDevSession(){
  if(devBackup){try{saved=JSON.parse(devBackup);hiScore=saved.best;}catch(e){}devBackup=null;}
- devSession=false;bossMode=false;resetBoost();frightStop();pauseMusicDecks();result=null;pausedState=null;gameState='menu';updateDevToolbar();showMenu();
+ devSession=false;bossMode=false;resetBoost();stopIntro();frightStop();pauseMusicDecks();result=null;pausedState=null;gameState='menu';updateDevToolbar();showMenu();
 }
 function startDevLevel(n,d=selectedDifficulty,peaceful=false){
- if(!DEV_MODE)return;devSession=true;selectedDifficulty=d;devPeaceful=peaceful;bossMode=n===BOSS_LEVEL;runMode='story';difficulty=d;level=n;score=0;lives=DIFFICULTIES[d].lives;result=null;screen.hidden=true;pausedState=null;setupLevel();playIntro();
+ if(!DEV_MODE)return;stopIntro();pauseMusicDecks();devSession=true;selectedDifficulty=d;devPeaceful=peaceful;bossMode=n===BOSS_LEVEL;runMode='story';difficulty=d;level=n;score=0;lives=DIFFICULTIES[d].lives;result=null;screen.hidden=true;pausedState=null;setupLevel();playIntro();
 }
 function previewFood(id,rare=false){
  if(!DEV_MODE||!FOODS[id])return;startDevLevel(Math.max(1,Math.min(LEVELS.length,level)),difficulty);gameState='playing';
@@ -1358,8 +1413,12 @@ function previewFood(id,rare=false){
  // Place Lee beside the preview so the item can be inspected before it is collected.
  player.x=(FRUIT_X+TS*2)%CW;player.y=FRUIT_Y;player.dir=3;player.wish=3;
 }
-function previewWin(){
- if(!DEV_MODE)return;startDevLevel(LEVELS.length,selectedDifficulty);gameState='victory';screen.hidden=false;showVictory();
+function previewWin(forcePlatinum=false){
+ if(!DEV_MODE)return;
+ const d=forcePlatinum?Math.max(PLATINUM_MIN_DIFFICULTY,selectedDifficulty):selectedDifficulty;
+ startDevLevel(LEVELS.length,d);gameState='victory';screen.hidden=false;
+ showVictory();
+ if(saved.settings.sound&&MUSIC_TRACKS.victory)crossfadeToTrack(MUSIC_TRACKS.victory,180);
 }
 function previewGameOver(){
  if(!DEV_MODE)return;devSession=true;runMode='story';bossMode=false;difficulty=selectedDifficulty;level=Math.max(1,Math.min(LEVELS.length,level));score=0;lives=0;gameState='gameover';showRetry();
@@ -1376,7 +1435,7 @@ screen.addEventListener('click',e=>{
  else if(a.startsWith('devlevel:')){const [,n,d]=a.split(':');startDevLevel(Number(n)+1,Number(d));}
  else if(a==='devpeace'){startDevLevel(Math.min(level,LEVELS.length),difficulty,true);}else if(a==='devboss'){startDevLevel(BOSS_LEVEL,selectedDifficulty);}else if(a==='devprev')devJump(-1);else if(a==='devnext')devJump(1);
  else if(a==='devwin'){startDevLevel(level,difficulty);gameState='playing';score=totalDots*10+4000;levelDeaths=0;finishLevel();}
- else if(a==='devvictory')previewWin();else if(a==='devgameover')previewGameOver();else if(a==='devretry')startDevLevel(level,difficulty,devPeaceful);
+ else if(a==='devvictory')previewWin(false);else if(a==='devplatinum')previewWin(true);else if(a==='devgameover')previewGameOver();else if(a==='devretry')startDevLevel(level,difficulty,devPeaceful);
  else if(a.startsWith('devfood:'))previewFood(a.split(':')[1],false);else if(a.startsWith('devrare:'))previewFood(a.split(':')[1],true);
  else if(a==='back'){if(gameState==='victory')showVictory();else showMenu();}
  else if(a==='menu'){pausedState=null;gameState='menu';showMenu();}
@@ -1478,7 +1537,7 @@ function completeStory(){
  if(difficulty>=PLATINUM_MIN_DIFFICULTY){saved.platinum=true;award('legendary');award('platinumLee');}
  if(saved.completed.every(Boolean))award('allTiers');
 }
-function advanceLevel(){if(!result?.done)return;screen.hidden=true;if(runMode==='story'&&bossMode){gameState='victory';musicStep=0;musicClock=0;showVictory();}else{level++;bossMode=runMode==='story'&&level===BOSS_LEVEL;lives=Math.min(9,lives+1);setupLevel();} }
+function advanceLevel(){if(!result?.done)return;screen.hidden=true;if(runMode==='story'&&bossMode){gameState='victory';musicStep=0;musicClock=0;showVictory();}else{level++;bossMode=runMode==='story'&&level===BOSS_LEVEL;lives=Math.min(9,lives+1);setupLevel();playIntro();} }
 function unlockVictoryButtons(){
  if(victoryUnlocked)return;
  victoryUnlocked=true;
@@ -1637,7 +1696,7 @@ function unlockAudio(){
  if(audioUnlocked)return;
  audioUnlocked=true;
  try{AC();}catch(e){}
- preloadLevelAudio(1);preloadLevelAudio(2);
+ preloadAllTracks();
  if(gameState==='menu')tryMenuAudio();
 }
 function tryMenuAudio(){
