@@ -1,5 +1,5 @@
 // Network-first for HTML so updates appear immediately on refresh; cache-first for static assets/audio.
-const CACHE='lee-man-app-v54';
+const CACHE='lee-man-app-v55';
 const FILES=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(
